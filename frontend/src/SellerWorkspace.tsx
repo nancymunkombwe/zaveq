@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import { money } from './data';
+import SellerOrders from './SellerOrders';
 
 type Store = {id:string;name:string;city:string;kind:string;status:string};
 type Application = {id:string;name:string;city:string;kind:string;description:string;email:string;created_at:string};
@@ -13,10 +14,21 @@ const blank:Draft = {id:null,name:'',category:'Women',price:'',image:'/products/
 const starterVariant:Variant = {size:'One size',color:'Default',sku:'',stock:0};
 function errorText(error:unknown){return error instanceof Error?error.message:String(error)}
 
+// RFC4180-style CSV reader for small seller import files (comma, quoted cells, escaped quotes).
+function parseCsv(source:string):string[][]{
+ const out:string[][]=[];let row:string[]=[],cell='',quoted=false;
+ for(let i=0;i<source.length;i++){
+  const c=source[i];if(c==='"'){if(quoted&&source[i+1]==='"'){cell+='"';i++}else quoted=!quoted}
+  else if(c===','&&!quoted){row.push(cell);cell=''}
+  else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&source[i+1]==='\n')i++;row.push(cell);if(row.some(x=>x.trim()))out.push(row);row=[];cell=''}
+  else cell+=c;
+ }
+ if(quoted)throw Error('CSV contains an unmatched quote.');row.push(cell);if(row.some(x=>x.trim()))out.push(row);return out;
+}
 export default function SellerWorkspace({session,isAdmin,onCatalogueChanged}:{session:Session|null;isAdmin:boolean;onCatalogueChanged:()=>Promise<void>}){
  const [stores,setStores]=useState<Store[]>([]),[selected,setSelected]=useState(''),[listings,setListings]=useState<Listing[]>([]),[applications,setApplications]=useState<Application[]>([]);
  const [draft,setDraft]=useState<Draft>(blank),[variants,setVariants]=useState<Variant[]>([{...starterVariant}]);
- const [tab,setTab]=useState<'products'|'applications'>('products'),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ const [tab,setTab]=useState<'products'|'applications'|'orders'>('products'),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [uploadFile,setUploadFile]=useState<File|null>(null),[uploadPreview,setUploadPreview]=useState<string|null>(null);
  const reload=useCallback(async()=>{
   if(!supabase||!session)return;
@@ -48,6 +60,32 @@ export default function SellerWorkspace({session,isAdmin,onCatalogueChanged}:{se
   const {error}=await supabase.rpc('zaveq_review_application',{p_application:id,p_approve:approve});
   if(error)setError(error.message);else{setNotice(approve?'Store approved. Owner can now manage its catalogue.':'Application rejected.');await reload().catch(e=>setError(errorText(e)));}
   setBusy(false);
+ }
+ async function importCsv(e:ChangeEvent<HTMLInputElement>){
+  const file=e.target.files?.[0];if(!file||!supabase||!selected)return;
+  e.target.value='';setBusy(true);setError('');setNotice('');
+  try{
+   if(file.size>300000)throw Error('CSV must be under 300 KB.');
+   const rows=parseCsv(await file.text());
+   if(rows.length<2||rows.length>51)throw Error('CSV should have one header and 1–50 product rows.');
+   const headers=rows[0].map(h=>h.trim().toLowerCase().replace(/^\ufeff/,''));
+   const required=['name','category','price','size','color','stock'];
+   if(required.some(h=>!headers.includes(h)))throw Error('Required columns: '+required.join(', '));
+   let saved=0;const failures:string[]=[];
+   for(const [i,row] of rows.slice(1).entries()){
+    const get=(key:string)=>row[headers.indexOf(key)]?.trim()||'';
+    const price=Number(get('price')),stock=Number(get('stock'));
+    if(!get('name')||!['Women','Men','Shoes','Accessories'].includes(get('category'))||!get('size')||!get('color')||!Number.isFinite(price)||price<0||!Number.isInteger(stock)||stock<0){failures.push(`Row ${i+2}: invalid product data`);continue;}
+    const {error}=await supabase.rpc('zaveq_save_product_variants',{
+     p_store:selected,p_product:null,p_name:get('name'),p_category:get('category'),p_price:price,
+     p_variants:[{size:get('size'),color:get('color'),sku:get('sku'),stock}],
+     p_image:get('image')||'/products/blazer.svg',p_description:get('description'),p_active:false
+    });if(error)failures.push(`Row ${i+2}: ${error.message}`);else saved++;
+   }
+   setNotice(`${saved} draft product(s) imported. ${failures.length} row(s) failed.`);
+   if(failures.length)setError(failures.slice(0,5).join(' | '));
+   await onCatalogueChanged();
+  }catch(err){setError(errorText(err))}finally{setBusy(false)}
  }
  function changeVariant(index:number,patch:Partial<Variant>){setVariants(old=>old.map((v,i)=>i===index?{...v,...patch}:v))}
  async function save(e:FormEvent<HTMLFormElement>){
@@ -92,13 +130,15 @@ export default function SellerWorkspace({session,isAdmin,onCatalogueChanged}:{se
  return <div className="z-seller-workspace">
   <p className="eyebrow">ZAVÉQ BUSINESS</p><h2>Seller workspace</h2><p>Manage products, photos, and stock for each size and colour. Only approved store owners and managers can save changes.</p>
   {isAdmin&&<div className="z-workspace-tabs"><button className={tab==='products'?'active':''} onClick={()=>setTab('products')}>My products</button><button className={tab==='applications'?'active':''} onClick={()=>setTab('applications')}>Applications ({applications.length})</button></div>}
+  {stores.length>0&&<div className="z-workspace-tabs"><button className={tab==='products'?'active':''} onClick={()=>setTab('products')}>Products</button><button className={tab==='orders'?'active':''} onClick={()=>setTab('orders')}>Orders (demo)</button></div>}
   {error&&<p className="z-workspace-error" role="alert">{error}</p>}{notice&&<p className="z-workspace-success" role="status">{notice}</p>}
-  {tab==='applications'&&isAdmin?<>
+  {tab==='orders'&&selected?<SellerOrders storeId={selected}/>:tab==='applications'&&isAdmin?<>
    <p className="z-workspace-note">Only approve a business after independently verifying its identity and authorisation.</p>
    {applications.length===0?<p>No pending applications.</p>:applications.map(a=><article className="z-workspace-card" key={a.id}><strong>{a.name}</strong><small>{a.kind==='retail'?'Retail partnership':'Independent business'} · {a.city}</small><p>{a.description}</p><small>Applicant: {a.email}</small><div className="z-workspace-actions"><button disabled={busy} onClick={()=>void review(a.id,true)}>Approve verified business</button><button disabled={busy} className="subtle" onClick={()=>void review(a.id,false)}>Reject</button></div></article>)}
   </>:<>
    {stores.length===0?<p className="z-workspace-note">You don't manage an approved store yet. Apply using <b>Become a seller</b>, then await approval.</p>:<>
     <label className="z-workspace-label">Select store<select value={selected} onChange={e=>{setSelected(e.target.value);clear()}}>{stores.map(s=><option value={s.id} key={s.id}>{s.name} — {s.city}</option>)}</select></label>
+    <details className="z-workspace-card"><summary>Bulk CSV import (draft products)</summary><p className="z-workspace-note">CSV header: name,category,price,size,color,stock,sku,image,description. One row creates one draft product. Maximum 50 rows per file. Review before publishing. Do not import confidential information.</p><input disabled={busy} type="file" accept=".csv,text/csv" onChange={e=>void importCsv(e)}/></details>
     <h3>My listings ({listings.length})</h3>
     {listings.length===0?<p>No listings yet.</p>:listings.map(p=><div className="z-workspace-listing" key={p.id}><img src={p.image} alt="" onError={e=>{e.currentTarget.onerror=null;e.currentTarget.src='/products/blazer.svg'}}/><div><strong>{p.name}</strong><small>{money(p.price)} · {p.stock} total units · {p.active?'Published':'Draft'}</small></div><button onClick={()=>void edit(p)}>Edit</button></div>)}
     <h3>{draft.id?'Edit product':'Add a product'}</h3>

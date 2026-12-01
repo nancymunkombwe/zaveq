@@ -1,0 +1,12 @@
+.z-commerce-panel,.z-seller-orders,.z-admin-overview{display:grid;gap:14px;color:inherit}
+.z-commerce-panel h3,.z-seller-orders h3{margin:12px 0 3px}
+.z-commerce-panel label{display:grid;gap:7px;font-size:.9rem}
+.z-commerce-panel label input,.z-commerce-panel label select{width:100%;min-width:0;padding:12px;border:1px solid #c9c4bc;background:#fff;color:#171717}
+.z-commerce-panel details{border:1px solid #d5d0c8;padding:14px}
+.z-commerce-panel details summary{cursor:pointer;font-weight:600}
+.z-order-shipment{border-top:1px solid #dedad4;margin-top:9px;padding-top:9px}
+.z-order-shipment small{display:block;margin:6px 0}
+.z-admin-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.z-admin-metrics .z-workspace-card{min-width:0;padding:12px}
+.z-admin-metrics h3{margin:5px 0;font-size:1.35rem}
+@media (max-width:520px){.z-admin-metrics{grid-template-columns:1fr}}

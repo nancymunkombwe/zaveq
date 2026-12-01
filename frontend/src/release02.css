@@ -1,0 +1,7 @@
+/* ZAVÉQ Release 02: scoped customer order journey */
+.z-journey{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));list-style:none;gap:4px;margin:12px 0;padding:0}
+.z-journey li{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;min-width:0;color:#807c75}
+.z-journey li>span{display:grid;place-items:center;width:25px;height:25px;border:1px solid #c6c0b4;border-radius:50%;font-size:11px}
+.z-journey li.z-journey-done{color:#171717}.z-journey li.z-journey-done>span{background:#c6a578;border-color:#c6a578;color:#171717}
+.z-journey small{font-size:10px;overflow-wrap:anywhere}.z-journey-cancelled{color:#9a3b2d;font-weight:600;font-size:.9rem}
+@media(max-width:420px){.z-journey{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px}}
